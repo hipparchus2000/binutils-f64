@@ -27,8 +27,32 @@ const char comment_chars[] = "#";
 const char line_comment_chars[] = "#";
 const char line_separator_chars[] = ";";
 const char md_shortopts[] = "";
-const struct option md_longopts[] = { { NULL, no_argument, NULL, 0 } };
+enum f64_options { OPTION_MABI = OPTION_MD_BASE, OPTION_MARCH };
+const struct option md_longopts[] =
+{
+  { "mabi", required_argument, NULL, OPTION_MABI },
+  { "march", required_argument, NULL, OPTION_MARCH },
+  { NULL, no_argument, NULL, 0 }
+};
 const size_t md_longopts_size = sizeof (md_longopts);
+int
+md_parse_option (int c, const char *arg)
+{
+  switch (c)
+    {
+    case OPTION_MABI:
+      if (strcmp (arg, "lp64") != 0 && strcmp (arg, "lp64d-f64") != 0)
+	return 0;
+      break;
+    case OPTION_MARCH:
+      if (strcmp (arg, "f64") != 0)
+	return 0;
+      break;
+    default:
+      return 0;
+    }
+  return 1;
+}
 static void f64_s_section (int);
 const pseudo_typeS md_pseudo_table[] =
 {
@@ -66,12 +90,6 @@ md_begin (void)
   for (i = 0; i < f64_num_opcodes; i++)
     str_hash_insert (f64_opcode_hash, f64_opcodes[i].name,
 		     (void *) &f64_opcodes[i], 0);
-}
-
-int
-md_parse_option (int c ATTRIBUTE_UNUSED, const char *arg ATTRIBUTE_UNUSED)
-{
-  return 0;
 }
 
 void
@@ -748,8 +766,25 @@ md_apply_fix (fixS *fixp, valueT *valp, segT seg ATTRIBUTE_UNUSED)
 
   if (!fixp->fx_done)
     {
-      /* Leave addend in fx_offset for the linker.  */
-      fixp->fx_offset = value;
+      /* Leave addend in fx_offset for the linker.  For PC-relative
+	 fixups VALUE already has S and -place folded in (see
+	 md_pcrel_from_section); recover the original addend A from
+	 VALUE = S + A - place, or the linker subtracts place twice
+	 for defined global symbols.  */
+      if (fixp->fx_pcrel)
+	{
+	  /* md_pcrel_from_section only subtracts place for symbols
+	     defined in this section.  */
+	  valueT place = (fixp->fx_addsy
+			  && S_GET_SEGMENT (fixp->fx_addsy) == seg)
+	    ? fixp->fx_frag->fr_address + fixp->fx_where : 0;
+	  valueT symval = (fixp->fx_addsy
+			   && S_GET_SEGMENT (fixp->fx_addsy) != undefined_section)
+	    ? (valueT) S_GET_VALUE (fixp->fx_addsy) : 0;
+	  fixp->fx_offset = value + place - symval;
+	}
+      else
+	fixp->fx_offset = value;
       return;
     }
 
