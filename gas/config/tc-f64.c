@@ -841,17 +841,14 @@ md_apply_fix (fixS *fixp, valueT *valp, segT seg ATTRIBUTE_UNUSED)
 	    ? (valueT) S_GET_VALUE (fixp->fx_addsy) : 0;
 	  fixp->fx_offset = value + place - symval;
 	}
-      else if ((fixp->fx_r_type == BFD_RELOC_F64_GOT_HI20
-		|| fixp->fx_r_type == BFD_RELOC_F64_GOT_LO15_I
-		|| fixp->fx_r_type == BFD_RELOC_F64_TLS_GOT_HI20
-		|| fixp->fx_r_type == BFD_RELOC_F64_TLS_TPREL_HI20
-		|| fixp->fx_r_type == BFD_RELOC_F64_TLS_TPREL_LO15_I
-		|| fixp->fx_r_type == BFD_RELOC_F64_TLS_TPREL_LO15_S)
-	       && fixp->fx_addsy != NULL
+      else if (fixp->fx_addsy != NULL
 	       && S_GET_SEGMENT (fixp->fx_addsy) != undefined_section)
 	/* VALUE = S + A for a defined symbol; BFD adds S again via
 	   the relocation value, so leave only the explicit addend.
-	   Local section symbols have value 0, preserving A.  */
+	   Local section symbols have value 0, preserving A.  This
+	   applies to HI20/LO15 (la) as well as GOT/TLS: la of a
+	   defined global at section offset 32 previously computed
+	   sym+32.  */
 	fixp->fx_offset = value - S_GET_VALUE (fixp->fx_addsy);
       else
 	fixp->fx_offset = value;
