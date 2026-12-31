@@ -280,7 +280,10 @@ f64_elf_relocate_section (struct bfd_link_info *info,
 	{
 	  sym = local_syms + r_symndx;
 	  sec = local_sections[r_symndx];
-	  relocation = BASEADDR (sec) + sym->st_value;
+	  /* Handles SEC_MERGE constant pools: adjusts r_addend to
+	     the merged offset (torture loop-8).  */
+	  relocation = _bfd_elf_rela_local_sym (info->output_bfd,
+						sym, &sec, rel);
 	  name = bfd_elf_string_from_elf_section
 	    (input_bfd, symtab_hdr->sh_link, sym->st_name);
 	  name = name == NULL ? bfd_section_name (sec) : name;
@@ -482,9 +485,19 @@ f64_elf_relocate_section (struct bfd_link_info *info,
 }
 
 static bool
-f64_elf_finish_dynamic_sections (bfd *output_bfd ATTRIBUTE_UNUSED,
-				 struct bfd_link_info *info ATTRIBUTE_UNUSED)
-{ return true; }
+f64_elf_create_dynamic_sections (bfd *output_bfd,
+				 struct bfd_link_info *info)
+{
+  if (bfd_link_pic (info))
+    {
+      _bfd_error_handler (_("F64 dynamic linking not yet supported: "
+                             "GOT contents would be baked at link-time "
+                             "addresses (dynamic stage 1 pending)"));
+      bfd_set_error (bfd_error_invalid_operation);
+      return false;
+    }
+  return _bfd_elf_create_dynamic_sections (output_bfd, info);
+}
 
 static bool
 f64_elf_relocs_compatible (const bfd_target *input,
@@ -512,9 +525,8 @@ elf64_f64_merge_private_bfd_data (bfd *ibfd, struct bfd_link_info *info)
 #define elf_backend_relocate_section f64_elf_relocate_section
 #define elf_backend_check_relocs f64_elf_check_relocs
 #define elf_backend_relocs_compatible f64_elf_relocs_compatible
-#define elf_backend_create_dynamic_sections _bfd_elf_create_dynamic_sections
+#define elf_backend_create_dynamic_sections f64_elf_create_dynamic_sections
 #define elf_backend_want_got_plt 0
-#define elf_backend_finish_dynamic_sections f64_elf_finish_dynamic_sections
 #define elf_backend_can_gc_sections 1
 #define bfd_elf64_bfd_reloc_type_lookup f64_reloc_type_lookup
 #define bfd_elf64_bfd_reloc_name_lookup f64_reloc_name_lookup

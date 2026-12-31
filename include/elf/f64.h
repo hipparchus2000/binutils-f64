@@ -60,7 +60,20 @@ enum
   R_F64_RELAX = 19,		/* reserved */
   R_F64_ALIGN = 20,		/* reserved */
   R_F64_PCREL_HI20 = 21,
-  R_F64_PCREL_LO15_I = 22
+  R_F64_PCREL_LO15_I = 22,
+  /* Dynamic relocations, frozen 31 Dec 2026 (append-only; BFD
+     dynamic support staged, -shared fails loudly until stage 1). */
+  R_F64_RELATIVE = 23,
+  R_F64_GLOB_DAT = 24,
+  R_F64_JUMP_SLOT = 25,
+  R_F64_COPY = 26,
+  R_F64_IRELATIVE = 27,
+  R_F64_TLS_DTPMOD64 = 28,
+  R_F64_TLS_DTPREL64 = 29,
+  R_F64_TLS_TPREL64 = 30,
+  R_F64_TLS_GD_HI20 = 31,
+  R_F64_TLS_LD_HI20 = 32,
+  R_F64_CALL_PLT = 33
 };
 
 #endif /* _ELF_F64_H */
