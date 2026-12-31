@@ -1596,7 +1596,11 @@ elf_f64_reloc_type (unsigned int type)
       "R_F64_GOT_HI20", "R_F64_GOT_LO15_I", "R_F64_TLS_GOT_HI20",
       "R_F64_TLS_TPREL_HI20", "R_F64_TLS_TPREL_LO15_I",
       "R_F64_TLS_TPREL_LO15_S", "R_F64_RELAX", "R_F64_ALIGN",
-      "R_F64_PCREL_HI20", "R_F64_PCREL_LO15_I"
+      "R_F64_PCREL_HI20", "R_F64_PCREL_LO15_I", "R_F64_RELATIVE",
+      "R_F64_GLOB_DAT", "R_F64_JUMP_SLOT", "R_F64_COPY",
+      "R_F64_IRELATIVE", "R_F64_TLS_DTPMOD64", "R_F64_TLS_DTPREL64",
+      "R_F64_TLS_TPREL64", "R_F64_TLS_GD_HI20", "R_F64_TLS_LD_HI20",
+      "R_F64_CALL_PLT"
     };
   if (type < ARRAY_SIZE (names))
     return names[type];

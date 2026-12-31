@@ -584,13 +584,17 @@ assemble_pseudo (const char *name, char *args)
       return;
     }
   if (!strcmp (name, "la.pic") || !strcmp (name, "ld.got")
-      || !strcmp (name, "la.tls.le") || !strcmp (name, "ld.tls.ie"))
+      || !strcmp (name, "la.tls.le") || !strcmp (name, "ld.tls.ie")
+      || !strcmp (name, "la.tls.gd") || !strcmp (name, "la.tls.ld"))
     {
       /* Slice 6 PIC/GOT/TLS pseudos (tp = r4, TLS block base):
 	 la.pic    rd,sym  auipc+addi PC-relative address
 	 ld.got    rd,sym  auipc+ld via linker GOT entry
 	 la.tls.le rd,sym  lui+addi TPREL offset, add tp
-	 ld.tls.ie rd,sym  auipc+ld GOT TPREL offset, add tp  */
+	 ld.tls.ie rd,sym  auipc+ld GOT TPREL offset, add tp
+	 la.tls.gd rd,sym  auipc+addi address of GOT pair
+			   (DTPMOD,DTPREL) for __tls_get_addr
+	 la.tls.ld rd,sym  same, local-dynamic module pair  */
       int rd = parse_reg (&p, 'g');
       expressionS exp;
       char *save = input_line_pointer;
@@ -617,6 +621,14 @@ assemble_pseudo (const char *name, char *args)
 	{ hi_reloc = BFD_RELOC_F64_TLS_GOT_HI20;
 	  lo_reloc = BFD_RELOC_F64_GOT_LO15_I;
 	  hi_op = 0x0B; lo_op = 0x1B; }
+      else if (!strcmp (name, "la.tls.gd"))
+	{ hi_reloc = BFD_RELOC_F64_TLS_GD_HI20;
+	  lo_reloc = BFD_RELOC_F64_GOT_LO15_I;
+	  hi_op = 0x0B; lo_op = 0x01; } /* auipc+addi */
+      else if (!strcmp (name, "la.tls.ld"))
+	{ hi_reloc = BFD_RELOC_F64_TLS_LD_HI20;
+	  lo_reloc = BFD_RELOC_F64_GOT_LO15_I;
+	  hi_op = 0x0B; lo_op = 0x01; }
       else
 	{ hi_reloc = BFD_RELOC_F64_TLS_TPREL_HI20;
 	  lo_reloc = BFD_RELOC_F64_TLS_TPREL_LO15_I;
