@@ -83,6 +83,18 @@ f64_reloc_type_lookup (bfd *abfd ATTRIBUTE_UNUSED,
       return &f64_elf_howto_table[R_F64_PCREL_HI20];
     case BFD_RELOC_F64_PCREL_LO15_I:
       return &f64_elf_howto_table[R_F64_PCREL_LO15_I];
+    case BFD_RELOC_F64_GOT_HI20:
+      return &f64_elf_howto_table[R_F64_GOT_HI20];
+    case BFD_RELOC_F64_GOT_LO15_I:
+      return &f64_elf_howto_table[R_F64_GOT_LO15_I];
+    case BFD_RELOC_F64_TLS_GOT_HI20:
+      return &f64_elf_howto_table[R_F64_TLS_GOT_HI20];
+    case BFD_RELOC_F64_TLS_TPREL_HI20:
+      return &f64_elf_howto_table[R_F64_TLS_TPREL_HI20];
+    case BFD_RELOC_F64_TLS_TPREL_LO15_I:
+      return &f64_elf_howto_table[R_F64_TLS_TPREL_LO15_I];
+    case BFD_RELOC_F64_TLS_TPREL_LO15_S:
+      return &f64_elf_howto_table[R_F64_TLS_TPREL_LO15_S];
     default: return NULL;
     }
 }
@@ -134,6 +146,95 @@ f64_hi_lo (bfd_signed_vma value, bfd_signed_vma *hi, bfd_signed_vma *lo)
     return false;
   *lo = value - (*hi << 12);
   return *lo >= -16384 && *lo <= 16383;
+}
+
+/* Slice 6 GOT/TLS.  tp (r4) points at the base of the TLS block
+   (.tdata start, or .tbss if no .tdata); TPREL offsets are from tp.
+   GOT entries are linker-allocated in .got, 8 bytes each.  The low
+   bits of the stored offset are flags (entries are 8-aligned):
+   bit0 = TLS entry (contents are a TPREL offset, not an address),
+   bit1 = contents already written.  Static links only: dynamic
+   GOT/PLT relocations are not yet generated.  */
+static bfd_vma
+f64_tls_base (struct bfd_link_info *info)
+{
+  asection *s = bfd_get_section_by_name (info->output_bfd, ".tdata");
+  if (s == NULL || s->size == 0)
+    {
+      asection *b = bfd_get_section_by_name (info->output_bfd, ".tbss");
+      if (b != NULL && (s == NULL || b->vma < s->vma))
+	s = b;
+    }
+  return s ? s->vma : 0;
+}
+
+static bool
+f64_elf_check_relocs (bfd *abfd, struct bfd_link_info *info,
+		      asection *sec, const Elf_Internal_Rela *relocs)
+{
+  Elf_Internal_Shdr *symtab_hdr = &elf_symtab_hdr (abfd);
+  struct elf_link_hash_entry **sym_hashes = elf_sym_hashes (abfd);
+  const Elf_Internal_Rela *rel;
+
+  if (bfd_link_relocatable (info))
+    return true;
+  for (rel = relocs; rel < relocs + sec->reloc_count; rel++)
+    {
+      unsigned int r_type = ELF64_R_TYPE (rel->r_info);
+      unsigned long r_symndx = ELF64_R_SYM (rel->r_info);
+      bool tls;
+      asection *got;
+      bfd_vma *offp;
+
+      if (r_type != R_F64_GOT_HI20 && r_type != R_F64_TLS_GOT_HI20)
+	continue;
+      tls = r_type == R_F64_TLS_GOT_HI20;
+      if (elf_hash_table (info)->dynobj == NULL
+	  && !_bfd_elf_link_dynobj (info))
+	return false;
+      if (!_bfd_elf_create_got_section (elf_hash_table (info)->dynobj,
+					info))
+	return false;
+      got = elf_hash_table (info)->sgot;
+      if (got == NULL)
+	return false;
+      if (r_symndx < symtab_hdr->sh_info)
+	{
+	  if (elf_local_got_offsets (abfd) == NULL)
+	    {
+	      bfd_size_type amt = symtab_hdr->sh_info * sizeof (bfd_vma);
+	      elf_local_got_offsets (abfd) = bfd_zalloc (abfd, amt);
+	      if (elf_local_got_offsets (abfd) == NULL)
+		return false;
+	      for (unsigned long i = 0; i < symtab_hdr->sh_info; i++)
+		elf_local_got_offsets (abfd)[i] = (bfd_vma) -1;
+	    }
+	  offp = &elf_local_got_offsets (abfd)[r_symndx];
+	}
+      else
+	{
+	  struct elf_link_hash_entry *h
+	    = sym_hashes[r_symndx - symtab_hdr->sh_info];
+	  while (h->root.type == bfd_link_hash_indirect
+		 || h->root.type == bfd_link_hash_warning)
+	    h = (struct elf_link_hash_entry *) h->root.u.i.link;
+	  h->ref_regular = 1;
+	  offp = &h->got.offset;
+	}
+      if (*offp == (bfd_vma) -1)
+	{
+	  *offp = got->size | (tls ? 1 : 0);
+	  got->size += 8;
+	}
+      else if (((*offp & 1) != 0) != tls)
+	{
+	  _bfd_error_handler (_("%pB: symbol used for both GOT and "
+				"TLS GOT"), abfd);
+	  bfd_set_error (bfd_error_bad_value);
+	  return false;
+	}
+    }
+  return true;
 }
 
 static int
@@ -281,9 +382,69 @@ f64_elf_relocate_section (struct bfd_link_info *info,
 	  insn = (insn & ~0xFFFFF) | ((uint32_t) (value >> 2) & 0xFFFFF);
 	  bfd_put_32 (input_bfd, insn, where);
 	  break;
+	case R_F64_GOT_HI20:
+	case R_F64_GOT_LO15_I:
+	case R_F64_TLS_GOT_HI20:
+	  {
+	    asection *got = elf_hash_table (info)->sgot;
+	    bfd_vma off = (bfd_vma) -1;
+	    if (got == NULL)
+	      { r = bfd_reloc_notsupported; break; }
+	    if (r_symndx < symtab_hdr->sh_info)
+	      {
+		if (elf_local_got_offsets (input_bfd))
+		  off = elf_local_got_offsets (input_bfd)[r_symndx];
+	      }
+	    else if (h != NULL)
+	      off = h->got.offset;
+	    if (off == (bfd_vma) -1)
+	      { r = bfd_reloc_notsupported; break; }
+	    if (got->contents == NULL)
+	      got->contents = bfd_zmalloc (got->size); got->alloced = 1;
+	    if (!(off & 2))
+	      {
+		bfd_vma entry = (off & 1)
+		  ? (bfd_vma) (value - (bfd_signed_vma) f64_tls_base (info))
+		  : (bfd_vma) value;
+		bfd_put_64 (input_bfd, entry,
+			    got->contents + (off & ~(bfd_vma) 7));
+		if (r_symndx < symtab_hdr->sh_info)
+		  elf_local_got_offsets (input_bfd)[r_symndx] |= 2;
+		else
+		  h->got.offset |= 2;
+	      }
+	    value = (bfd_signed_vma) (got->output_section->vma
+				      + got->output_offset
+				      + (off & ~(bfd_vma) 7))
+	      - (bfd_signed_vma) (r_type == R_F64_GOT_LO15_I
+				  ? place - 4 : place);
+	    if (!f64_hi_lo (value, &hi, &lo))
+	      r = bfd_reloc_overflow;
+	    if (r_type == R_F64_GOT_LO15_I)
+	      insn = (insn & ~0x7FFF) | ((uint32_t) lo & 0x7FFF);
+	    else
+	      insn = (insn & ~0xFFFFF) | ((uint32_t) hi & 0xFFFFF);
+	    bfd_put_32 (input_bfd, insn, where);
+	  }
+	  break;
+	case R_F64_TLS_TPREL_HI20:
+	  value -= (bfd_signed_vma) f64_tls_base (info);
+	  if (!f64_hi_lo (value, &hi, &lo))
+	    r = bfd_reloc_overflow;
+	  insn = (insn & ~0xFFFFF) | ((uint32_t) hi & 0xFFFFF);
+	  bfd_put_32 (input_bfd, insn, where);
+	  break;
+	case R_F64_TLS_TPREL_LO15_I:
+	case R_F64_TLS_TPREL_LO15_S:
+	  value -= (bfd_signed_vma) f64_tls_base (info);
+	  if (!f64_hi_lo (value, &hi, &lo))
+	    r = bfd_reloc_overflow;
+	  insn = (insn & ~0x7FFF) | ((uint32_t) lo & 0x7FFF);
+	  bfd_put_32 (input_bfd, insn, where);
+	  break;
 	default:
-	  /* CALL/GOT/TLS/RELAX/ALIGN are reserved numbers only; no
-	     GOT/TLS backend exists yet.  Fail loudly, never silently.  */
+	  /* CALL/RELAX/ALIGN are reserved numbers only.
+	     Fail loudly, never silently.  */
 	  r = bfd_reloc_notsupported;
 	  break;
 	}
@@ -321,6 +482,16 @@ f64_elf_relocate_section (struct bfd_link_info *info,
 }
 
 static bool
+f64_elf_finish_dynamic_sections (bfd *output_bfd ATTRIBUTE_UNUSED,
+				 struct bfd_link_info *info ATTRIBUTE_UNUSED)
+{ return true; }
+
+static bool
+f64_elf_relocs_compatible (const bfd_target *input,
+			   const bfd_target *output)
+{ return input == output; }
+
+static bool
 elf64_f64_merge_private_bfd_data (bfd *ibfd, struct bfd_link_info *info)
 {
   if (!_bfd_generic_verify_endian_match (ibfd, info))
@@ -339,6 +510,11 @@ elf64_f64_merge_private_bfd_data (bfd *ibfd, struct bfd_link_info *info)
 #define elf_backend_may_use_rela_p 1
 #define elf_backend_default_use_rela_p 1
 #define elf_backend_relocate_section f64_elf_relocate_section
+#define elf_backend_check_relocs f64_elf_check_relocs
+#define elf_backend_relocs_compatible f64_elf_relocs_compatible
+#define elf_backend_create_dynamic_sections _bfd_elf_create_dynamic_sections
+#define elf_backend_want_got_plt 0
+#define elf_backend_finish_dynamic_sections f64_elf_finish_dynamic_sections
 #define elf_backend_can_gc_sections 1
 #define bfd_elf64_bfd_reloc_type_lookup f64_reloc_type_lookup
 #define bfd_elf64_bfd_reloc_name_lookup f64_reloc_name_lookup

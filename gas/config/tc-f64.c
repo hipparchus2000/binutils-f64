@@ -583,6 +583,57 @@ assemble_pseudo (const char *name, char *args)
 	}
       return;
     }
+  if (!strcmp (name, "la.pic") || !strcmp (name, "ld.got")
+      || !strcmp (name, "la.tls.le") || !strcmp (name, "ld.tls.ie"))
+    {
+      /* Slice 6 PIC/GOT/TLS pseudos (tp = r4, TLS block base):
+	 la.pic    rd,sym  auipc+addi PC-relative address
+	 ld.got    rd,sym  auipc+ld via linker GOT entry
+	 la.tls.le rd,sym  lui+addi TPREL offset, add tp
+	 ld.tls.ie rd,sym  auipc+ld GOT TPREL offset, add tp  */
+      int rd = parse_reg (&p, 'g');
+      expressionS exp;
+      char *save = input_line_pointer;
+      char *frag;
+      bfd_reloc_code_real_type hi_reloc, lo_reloc;
+      uint32_t hi_op, lo_op;
+      bool pcrel = true;
+      p = skip_space (p);
+      if (rd < 0 || *p != ',')
+	{ as_bad (_("bad %s operands"), name); return; }
+      p++;
+      input_line_pointer = p;
+      expression (&exp);
+      input_line_pointer = save;
+      if (!strcmp (name, "la.pic"))
+	{ hi_reloc = BFD_RELOC_F64_PCREL_HI20;
+	  lo_reloc = BFD_RELOC_F64_PCREL_LO15_I;
+	  hi_op = 0x0B; lo_op = 0x01; }
+      else if (!strcmp (name, "ld.got"))
+	{ hi_reloc = BFD_RELOC_F64_GOT_HI20;
+	  lo_reloc = BFD_RELOC_F64_GOT_LO15_I;
+	  hi_op = 0x0B; lo_op = 0x1B; } /* ld */
+      else if (!strcmp (name, "ld.tls.ie"))
+	{ hi_reloc = BFD_RELOC_F64_TLS_GOT_HI20;
+	  lo_reloc = BFD_RELOC_F64_GOT_LO15_I;
+	  hi_op = 0x0B; lo_op = 0x1B; }
+      else
+	{ hi_reloc = BFD_RELOC_F64_TLS_TPREL_HI20;
+	  lo_reloc = BFD_RELOC_F64_TLS_TPREL_LO15_I;
+	  hi_op = 0x0A; lo_op = 0x01; pcrel = false; } /* lui+addi */
+      frag = frag_more (4);
+      fix_new_exp (frag_now, frag - frag_now->fr_literal, 4, &exp,
+		   pcrel, hi_reloc);
+      md_number_to_chars (frag, (hi_op << 25) | (rd << 20), 4);
+      frag = frag_more (4);
+      fix_new_exp (frag_now, frag - frag_now->fr_literal, 4, &exp,
+		   pcrel, lo_reloc);
+      md_number_to_chars (frag,
+			  (lo_op << 25) | (rd << 20) | (rd << 15), 4);
+      if (!strcmp (name, "la.tls.le") || !strcmp (name, "ld.tls.ie"))
+	emit_insn ((0x00u << 25) | (rd << 20) | (rd << 15) | (4 << 10));
+      return;
+    }
   if (!strcmp (name, "la"))
     {
       int rd = parse_reg (&p, 'g');
@@ -749,7 +800,14 @@ md_apply_fix (fixS *fixp, valueT *valp, segT seg ATTRIBUTE_UNUSED)
   valueT value = *valp;
   uint32_t insn = bfd_getl32 ((bfd_byte *) where);
 
-  if (fixp->fx_addsy == NULL)
+  if (fixp->fx_r_type == BFD_RELOC_F64_GOT_HI20
+      || fixp->fx_r_type == BFD_RELOC_F64_GOT_LO15_I
+      || fixp->fx_r_type == BFD_RELOC_F64_TLS_GOT_HI20
+      || fixp->fx_r_type == BFD_RELOC_F64_TLS_TPREL_HI20
+      || fixp->fx_r_type == BFD_RELOC_F64_TLS_TPREL_LO15_I
+      || fixp->fx_r_type == BFD_RELOC_F64_TLS_TPREL_LO15_S)
+    fixp->fx_done = 0; /* linker GOT/TLS arithmetic */
+  else if (fixp->fx_addsy == NULL)
     fixp->fx_done = 1;
   else if (fixp->fx_r_type == BFD_RELOC_F64_BRANCH15
 	   || fixp->fx_r_type == BFD_RELOC_F64_JAL20
@@ -783,6 +841,18 @@ md_apply_fix (fixS *fixp, valueT *valp, segT seg ATTRIBUTE_UNUSED)
 	    ? (valueT) S_GET_VALUE (fixp->fx_addsy) : 0;
 	  fixp->fx_offset = value + place - symval;
 	}
+      else if ((fixp->fx_r_type == BFD_RELOC_F64_GOT_HI20
+		|| fixp->fx_r_type == BFD_RELOC_F64_GOT_LO15_I
+		|| fixp->fx_r_type == BFD_RELOC_F64_TLS_GOT_HI20
+		|| fixp->fx_r_type == BFD_RELOC_F64_TLS_TPREL_HI20
+		|| fixp->fx_r_type == BFD_RELOC_F64_TLS_TPREL_LO15_I
+		|| fixp->fx_r_type == BFD_RELOC_F64_TLS_TPREL_LO15_S)
+	       && fixp->fx_addsy != NULL
+	       && S_GET_SEGMENT (fixp->fx_addsy) != undefined_section)
+	/* VALUE = S + A for a defined symbol; BFD adds S again via
+	   the relocation value, so leave only the explicit addend.
+	   Local section symbols have value 0, preserving A.  */
+	fixp->fx_offset = value - S_GET_VALUE (fixp->fx_addsy);
       else
 	fixp->fx_offset = value;
       return;
