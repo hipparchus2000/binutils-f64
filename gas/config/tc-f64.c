@@ -812,13 +812,23 @@ md_apply_fix (fixS *fixp, valueT *valp, segT seg ATTRIBUTE_UNUSED)
   valueT value = *valp;
   uint32_t insn = bfd_getl32 ((bfd_byte *) where);
 
-  if (fixp->fx_r_type == BFD_RELOC_F64_GOT_HI20
-      || fixp->fx_r_type == BFD_RELOC_F64_GOT_LO15_I
-      || fixp->fx_r_type == BFD_RELOC_F64_TLS_GOT_HI20
+  if (fixp->fx_r_type == BFD_RELOC_F64_TLS_GOT_HI20
       || fixp->fx_r_type == BFD_RELOC_F64_TLS_TPREL_HI20
       || fixp->fx_r_type == BFD_RELOC_F64_TLS_TPREL_LO15_I
-      || fixp->fx_r_type == BFD_RELOC_F64_TLS_TPREL_LO15_S)
-    fixp->fx_done = 0; /* linker GOT/TLS arithmetic */
+      || fixp->fx_r_type == BFD_RELOC_F64_TLS_TPREL_LO15_S
+      || fixp->fx_r_type == BFD_RELOC_F64_TLS_GD_HI20
+      || fixp->fx_r_type == BFD_RELOC_F64_TLS_LD_HI20)
+    {
+      /* Mark the symbol STT_TLS, so an undefined TLS reference
+	 matches a TLS definition in a shared library (otherwise
+	 ld reports a TLS/non-TLS mismatch).  */
+      if (fixp->fx_addsy != NULL)
+	S_SET_THREAD_LOCAL (fixp->fx_addsy);
+      fixp->fx_done = 0; /* linker GOT/TLS arithmetic */
+    }
+  else if (fixp->fx_r_type == BFD_RELOC_F64_GOT_HI20
+      || fixp->fx_r_type == BFD_RELOC_F64_GOT_LO15_I)
+    fixp->fx_done = 0; /* linker GOT arithmetic */
   else if (fixp->fx_addsy == NULL)
     fixp->fx_done = 1;
   else if (fixp->fx_r_type == BFD_RELOC_F64_BRANCH15
